@@ -118,8 +118,7 @@ try:
             ax_m.set_ylim(miny - my, maxy + my)
             gdf_mun.plot(ax=ax_m, color=cor, edgecolor="#1B4332", linewidth=1.4, alpha=0.85, hatch="//" if i == 3 and gdf_prodes.empty else None)
             if i == 1:
-                ax_m.text(gdf_mun.centroid.x.iloc[0], gdf_mun.centroid.y.iloc[0], f"{qtd_ops:,} ops
-{qtd_rcp:,} RCP", ha="center", va="center", color="white", fontsize=8.5, fontweight="bold")
+                ax_m.text(gdf_mun.centroid.x.iloc[0], gdf_mun.centroid.y.iloc[0], f"{qtd_ops:,} ops" + chr(10) + f"{qtd_rcp:,} RCP", ha="center", va="center", color="white", fontsize=8.5, fontweight="bold")
             elif i == 2 and not gdf_focos.empty and "geometry" in gdf_focos.columns:
                 gpd.GeoDataFrame(gdf_focos, crs="EPSG:4326").plot(ax=ax_m, color="#D62828", markersize=25, edgecolor="white", linewidth=0.5, zorder=5)
             elif i == 3 and not gdf_prodes.empty:
