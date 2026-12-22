@@ -1,4 +1,5 @@
 import sqlite3
+from datetime import datetime, timedelta
 from pathlib import Path
 import pandas as pd
 import requests
@@ -16,69 +17,33 @@ EVENTOS_PROAGRO = {
     "10": "Raio",
 }
 
-def consultar_operacao_proagro_sqlite(ref_bacen: str, db_path: Path) -> dict:
+def buscar_dados_rcp_por_ref(ref_bacen: str, raiz_projeto: Path) -> dict:
+    """Busca datas reais de plantio, colheita, evento e municipio na base comprimida ou no SQLite."""
     ref_limpa = "".join(ch for ch in str(ref_bacen) if ch.isdigit())
-    if not ref_limpa or not db_path.exists():
+    if not ref_limpa:
         return {}
 
-    resultado = {"ref_bacen": ref_limpa, "encontrado": False}
-    with sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True) as conn:
-        tabelas = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    arq_cloud = raiz_projeto / "dados" / "processados" / "rcp_pericia_cloud.csv.gz"
+    if arq_cloud.exists():
+        df = pd.read_csv(arq_cloud, dtype=str).fillna("")
+        sub = df[df["ref_bacen"] == ref_limpa]
+        if not sub.empty:
+            reg = sub.iloc[0].to_dict()
+            cd = str(reg.get("cd_evento", "")).strip()
+            reg["evento_nome"] = EVENTOS_PROAGRO.get(cd, f"Evento Codigo {cd}" if cd else "Seca / Estiagem")
+            reg["encontrado"] = True
+            return reg
 
-        if "SICOR_COMPLEMENTO_OPERACAO_BASICA" in tabelas:
-            df_comp = pd.read_sql(
-                """
-                SELECT * FROM SICOR_COMPLEMENTO_OPERACAO_BASICA
-                WHERE CAST("#REF_BACEN" AS INTEGER) = CAST(? AS INTEGER)
-                LIMIT 5
-                """,
-                conn,
-                params=(int(ref_limpa),),
-            )
-            if not df_comp.empty:
-                resultado["encontrado"] = True
-                resultado["complemento"] = df_comp.iloc[0].to_dict()
-
-        if "RCP_BASICO" in tabelas:
+    db_path = raiz_projeto / "dados" / "sicor_local" / "sicor_territorio.db"
+    if db_path.exists():
+        with sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True) as conn:
             cols_rcp = [r[1] for r in conn.execute("PRAGMA table_info(RCP_BASICO)")]
             col_ref = cols_rcp[0]
-            df_rcp = pd.read_sql(
-                f'SELECT * FROM RCP_BASICO WHERE CAST("{col_ref}" AS INTEGER) = CAST(? AS INTEGER)',
-                conn,
-                params=(int(ref_limpa),),
-            )
-            if not df_rcp.empty:
-                resultado["encontrado"] = True
-                resultado["rcp"] = df_rcp.to_dict(orient="records")
-
-        if "SICOR_COP_BASICO" in tabelas:
-            cols_cop = [r[1] for r in conn.execute("PRAGMA table_info(SICOR_COP_BASICO)")]
-            col_ref_c = cols_cop[0]
-            df_cop = pd.read_sql(
-                f'SELECT * FROM SICOR_COP_BASICO WHERE CAST("{col_ref_c}" AS INTEGER) = CAST(? AS INTEGER)',
-                conn,
-                params=(int(ref_limpa),),
-            )
-            if not df_cop.empty:
-                resultado["cop"] = df_cop.to_dict(orient="records")
-
-        tabs_gleba = [t for t in tabelas if "GLEBA" in t.upper()]
-        for tg in tabs_gleba:
-            cols_g = [r[1] for r in conn.execute(f'PRAGMA table_info("{tg}")')]
-            col_ref_g = cols_g[0]
-            try:
-                df_g = pd.read_sql(
-                    f'SELECT * FROM "{tg}" WHERE CAST("{col_ref_g}" AS INTEGER) = CAST(? AS INTEGER)',
-                    conn,
-                    params=(int(ref_limpa),),
-                )
-                if not df_g.empty:
-                    resultado["glebas"] = df_g.to_dict(orient="records")
-                    break
-            except Exception:
-                pass
-
-    return resultado
+            df_r = pd.read_sql(f'SELECT * FROM RCP_BASICO WHERE CAST("{col_ref}" AS INTEGER) = ?', conn, params=(int(ref_limpa),))
+            if not df_r.empty:
+                r0 = df_r.iloc[0].to_dict()
+                return {"encontrado": True, "ref_bacen": ref_limpa, "raw": r0}
+    return {"encontrado": False, "ref_bacen": ref_limpa}
 
 def obter_centroide_municipio(codigo_ibge: str) -> tuple[float, float, str]:
     url = "https://servicodados." + f"ibge.gov.br/api/v3/malhas/municipios/{codigo_ibge}?formato=application/vnd.geo+json"
@@ -106,15 +71,12 @@ def obter_centroide_municipio(codigo_ibge: str) -> tuple[float, float, str]:
     _extrair(geojson.get("features", [{}])[0].get("geometry", {}).get("coordinates", []))
     if not coords:
         return -27.41, -49.60, nome
-    lat_m = sum(c[0] for c in coords) / len(coords)
-    lon_m = sum(c[1] for c in coords) / len(coords)
-    return lat_m, lon_m, nome
+    return sum(c[0] for c in coords) / len(coords), sum(c[1] for c in coords) / len(coords), nome
 
 def calcular_microtopografia_tpi(lat: float, lon: float) -> dict:
     desloc = 0.0027
     pontos = [
-        (lat, lon),
-        (lat + desloc, lon), (lat - desloc, lon),
+        (lat, lon), (lat + desloc, lon), (lat - desloc, lon),
         (lat, lon + desloc), (lat, lon - desloc),
         (lat + desloc, lon + desloc), (lat - desloc, lon - desloc),
         (lat + desloc, lon - desloc), (lat - desloc, lon + desloc),
@@ -184,17 +146,9 @@ def coletar_reanalise_era5_ciclo(lat: float, lon: float, data_inicio: str, data_
     return df_d
 
 def emitir_laudo_pericial(
-    ref_bacen: str,
-    municipio_nome: str,
-    lat: float,
-    lon: float,
-    evento_informado: str,
-    data_plantio: str,
-    data_colheita: str,
-    data_evento_ini: str,
-    data_evento_fim: str,
-    topo: dict,
-    df_clima: pd.DataFrame,
+    ref_bacen: str, municipio_nome: str, lat: float, lon: float,
+    evento_informado: str, data_plantio: str, data_colheita: str,
+    data_evento_ini: str, data_evento_fim: str, topo: dict, df_clima: pd.DataFrame,
 ) -> dict:
     df_ev = df_clima[(df_clima["date"] >= pd.to_datetime(data_evento_ini)) & (df_clima["date"] <= pd.to_datetime(data_evento_fim))]
     if df_ev.empty:
@@ -246,7 +200,7 @@ def emitir_laudo_pericial(
             status_laudo = "CONFIRMADO ? CONVECCAO SEVERA / RAJADAS COMPATIVEIS COM GRANIZO OU VENDAVAL"
             confirmado = True
         elif vento_max_ev >= 35.0 or chuva_max_dia_ev >= 20.0:
-            status_laudo = "PARCIALMENTE CONSISTENTE ? INSTABILIDADE ATMOSFERICA MODERADA (RECOMENDA-SE VERIFICAR RADAR SENTINEL-1 RVI)"
+            status_laudo = "PARCIALMENTE CONSISTENTE ? INSTABILIDADE ATMOSFERICA MODERADA (VERIFICAR RADAR SENTINEL-1 RVI)"
         else:
             status_laudo = "NAO CONFIRMADO ? AUSENCIA DE CONVECCAO SEVERA OU RAJADAS EXTREMAS NA JANELA DO EVENTO"
         evidencias.append(f"Velocidade maxima do vento a 10m (ERA5-Land) na janela: **{vento_max_ev:.1f} km/h**.")
@@ -267,10 +221,10 @@ def emitir_laudo_pericial(
     bloco_ev = chr(10).join(f"- {e}" for e in evidencias)
     texto_laudo = (
         f"# LAUDO TECNICO PERICIAL ? MONITORAMENTO AGROCLIMATICO E SENSORIAMENTO REMOTO (PROAGRO){chr(10)}{chr(10)}"
-        f"**1. IDENTIFICACAO DA OPERACAO**{chr(10)}"
+        f"**1. IDENTIFICACAO DA OPERACAO (DADOS EXTRAIDOS DO RCP / SICOR)**{chr(10)}"
         f"- **Referencia BACEN:** `{ref_bacen}`{chr(10)}"
-        f"- **Municipio / Coordenadas da Gleba:** {municipio_nome} (`Lat: {lat:.5f}, Lon: {lon:.5f}`){chr(10)}"
-        f"- **Ciclo Agricola Analisado:** `{data_plantio}` a `{data_colheita}`{chr(10)}"
+        f"- **Municipio / Coordenadas:** {municipio_nome} (`Lat: {lat:.5f}, Lon: {lon:.5f}`){chr(10)}"
+        f"- **Ciclo Agricola (Plantio a Colheita no RCP):** `{data_plantio}` a `{data_colheita}`{chr(10)}"
         f"- **Janela do Evento Comunicado (RCP):** `{data_evento_ini}` a `{data_evento_fim}`{chr(10)}"
         f"- **Evento Informado no RCP:** **{evento_informado}**{chr(10)}{chr(10)}"
         f"**2. PARAMETROS MICROTOPOGRAFICOS E BIOFISICOS AVALIADOS**{chr(10)}"

@@ -27,7 +27,7 @@ try:
         EVENTOS_PROAGRO,
         calcular_microtopografia_tpi,
         coletar_reanalise_era5_ciclo,
-        consultar_operacao_proagro_sqlite,
+        buscar_dados_rcp_por_ref,
         emitir_laudo_pericial,
         obter_centroide_municipio,
     )
@@ -273,37 +273,32 @@ try:
         st.subheader("Pericia Agroclimatica e Sensoriamento Remoto por Referencia BACEN")
         st.caption("Cruza a operacao/gleba do Proagro (RCP) com microtopografia SRTM/TPI, umidade do solo (0-7cm), balanco hidrico, temperatura ajustada e criterios GEE.")
 
-        c_p1, c_p2, c_p3 = st.columns([2, 2, 1])
-        ref_input = c_p1.text_input("Referencia BACEN do Proagro", value="20241109083")
-        evento_sel = c_p2.selectbox("Evento Informado no RCP (ou auto-detectado)", list(EVENTOS_PROAGRO.values()), index=0)
-        btn_laudo = c_p3.button("Gerar Laudo Pericial", type="primary")
+        c_p1, c_p2 = st.columns([3, 1])
+        ref_input = c_p1.text_input("Digite a Referencia BACEN do Proagro (ex: 20241109083)", value="20241109083")
+        btn_laudo = c_p2.button("Consultar RCP e Gerar Laudo", type="primary")
 
-        d_col1, d_col2, d_col3, d_col4 = st.columns(4)
-        dt_plantio = d_col1.text_input("Data Plantio (AAAA-MM-DD)", value="2024-09-18")
-        dt_colheita = d_col2.text_input("Data Colheita (AAAA-MM-DD)", value="2025-01-26")
-        dt_ev_ini = d_col3.text_input("Inicio do Evento (RCP)", value="2024-11-15")
-        dt_ev_fim = d_col4.text_input("Fim do Evento (RCP)", value="2024-12-20")
+        dados_rcp = buscar_dados_rcp_por_ref(ref_input, RAIZ) if ref_input.strip() else {}
+        if dados_rcp.get("encontrado"):
+            st.success(f"Registro RCP localizado automaticamente para Referencia BACEN {dados_rcp.get('ref_bacen')}!")
+            st.dataframe(pd.DataFrame([dados_rcp]))
+
+        ev_padrao = dados_rcp.get("evento_nome", "Seca / Estiagem")
+        pl_padrao = dados_rcp.get("dt_plantio") or "2024-09-18"
+        co_padrao = dados_rcp.get("dt_colheita") or "2025-01-26"
+        ei_padrao = dados_rcp.get("dt_ev_ini") or pl_padrao
+        ef_padrao = dados_rcp.get("dt_ev_fim") or co_padrao
+
+        with st.expander("Datas e Evento extraidos do RCP (ajuste apenas se necessario)", expanded=True):
+            d_col0, d_col1, d_col2, d_col3, d_col4 = st.columns([2, 1.5, 1.5, 1.5, 1.5])
+            evento_sel = d_col0.text_input("Evento Comunicado (RCP)", value=ev_padrao)
+            dt_plantio = d_col1.text_input("Plantio (RCP)", value=pl_padrao)
+            dt_colheita = d_col2.text_input("Colheita (RCP)", value=co_padrao)
+            dt_ev_ini = d_col3.text_input("Inicio Evento (RCP)", value=ei_padrao)
+            dt_ev_fim = d_col4.text_input("Fim Evento (RCP)", value=ef_padrao)
 
         if btn_laudo and ref_input.strip():
-            with st.spinner("Consultando SICOR/RCP, microtopografia SRTM/TPI e serie agroclimatica ERA5-Land..."):
-                db_local = RAIZ / "dados" / "sicor_local" / "sicor_territorio.db"
-                dados_sicor = consultar_operacao_proagro_sqlite(ref_input, db_local)
-
-                cod_mun_pericia = cod_ibge
-                if dados_sicor.get("encontrado"):
-                    st.success(f"Operacao {ref_input} localizada na base SICOR/RCP!")
-                    comp = dados_sicor.get("complemento", {})
-                    if comp.get("CD_IBGE_MUNICIPIO"):
-                        cod_mun_pericia = str(int(float(comp["CD_IBGE_MUNICIPIO"])))
-                    if dados_sicor.get("rcp"):
-                        st.markdown("**Registros RCP_BASICO encontrados:**")
-                        st.dataframe(pd.DataFrame(dados_sicor["rcp"]))
-                        rcp0 = dados_sicor["rcp"][0]
-                        cd_ev = str(rcp0.get("CD_EVENTO", "")).strip()
-                        if cd_ev in EVENTOS_PROAGRO:
-                            evento_sel = EVENTOS_PROAGRO[cd_ev]
-                else:
-                    st.info("Executando analise pericial com base nas coordenadas do municipio selecionado e janela informada.")
+            with st.spinner("Cruzando datas do RCP com microtopografia SRTM/TPI e reanalise ERA5-Land..."):
+                cod_mun_pericia = dados_rcp.get("codigo_ibge") if dados_rcp.get("codigo_ibge") and dados_rcp.get("codigo_ibge") != "0" else cod_ibge
 
                 lat_g, lon_g, nome_mun_g = obter_centroide_municipio(cod_mun_pericia)
                 topo = calcular_microtopografia_tpi(lat_g, lon_g)
