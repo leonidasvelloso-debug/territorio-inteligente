@@ -1,18 +1,20 @@
-﻿# 🌎 Território Inteligente — Análise Socioambiental e Geoprocessamento
+# Territorio Inteligente ? Analise Socioambiental e Geoprocessamento
 
-Plataforma modular desenvolvida em **Python** e integrada ao **QGIS** para diagnóstico territorial multidimensional de municípios brasileiros, cruzando indicadores econômicos, sociais, crédito rural e monitoramento ambiental.
+### [Acesse o Painel Interativo ao Vivo (Streamlit Web App)](https://streamlit.app)
 
-## 📊 Estudos de Caso (Portfólio)
+Plataforma modular desenvolvida em **Python** e integrada ao **QGIS** para diagnostico territorial multidimensional de municipios brasileiros, cruzando indicadores economicos, sociais, credito rural e monitoramento ambiental.
 
-### 1. Ituporanga — SC (Sul / Agricultura Familiar e Horticultura)
-![Portfólio Ituporanga](resultados/relatorios/portfolio_ituporanga.png)
+## Estudos de Caso (Portfolio)
 
-### 2. Paragominas — PA (Amazônia Legal / Grãos e Monitoramento Ambiental)
-![Portfólio Paragominas](resultados/relatorios/portfolio_paragominas.png)
+### 1. Ituporanga ? SC (Sul / Agricultura Familiar e Horticultura)
+![Portfolio Ituporanga](resultados/relatorios/portfolio_ituporanga.png)
 
-## 🛠️ Arquitetura e Tecnologias
+### 2. Paragominas ? PA (Amazonia Legal / Graos e Monitoramento Ambiental)
+![Portfolio Paragominas](resultados/relatorios/portfolio_paragominas.png)
 
-- **Coleta Econômica & Social (`src/coleta/ibge.py`):** Integração com APIs do IBGE (SIDRA e Malhas Territoriais) extraindo PIB setorial, Produção Agrícola Municipal (PAM), Censo Agropecuário e indicadores educacionais.
-- **Crédito Rural & Seguro (`SQLite / SICOR`):** Pipeline ETL incremental com controle por hash (`SHA-256`) cruzando operações do Banco Central com relatórios de comprovação de perdas do Proagro (`RCP_BASICO` e `SICOR_COP_BASICO`).
-- **Geoprocessamento Ambiental (`src/coleta/ambiental.py`):** Cruzamento espacial (`GeoPandas`) de focos de calor (INPE), polígonos de desmatamento (PRODES/TerraBrasilis) e balanço de carbono, com exportação em **GeoPackage (`.gpkg`)** para cartografia temática no **QGIS**.
-- **Painel Web Interativo (`app.py`):** Aplicação **Streamlit** com filtro por **Ano Civil** e **Ano-Safra** (mês inicial e final).
+## Arquitetura e Tecnologias
+
+- **Painel Web Interativo (`app.py`):** Aplicacao publicada no Streamlit Cloud com filtro por **Ano Civil** e **Ano-Safra** (mes inicial e final) e geracao sob demanda de pranchas visuais executivas (`PNG`).
+- **Coleta Economica & Social (`src/coleta/ibge.py`):** Integracao resiliente com APIs do IBGE (SIDRA e Malhas Territoriais) extraindo PIB setorial, Producao Agricola Municipal (PAM), Censo Agropecuario e indicadores educacionais.
+- **Credito Rural & Seguro (`SQLite / SICOR`):** Pipeline ETL incremental com controle por hash (`SHA-256`) processando mais de **24,6 milhoes de operacoes** do Banco Central e **860 mil acionamentos do Proagro (`RCP`)**.
+- **Geoprocessamento Ambiental (`src/coleta/ambiental.py`):** Cruzamento espacial otimizado (`GeoPandas`) de focos de calor (INPE), poligonos de desmatamento (PRODES/TerraBrasilis) e balanco de carbono, com exportacao em **GeoPackage (`.gpkg`)** para cartografia tematica no **QGIS**.
