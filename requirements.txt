@@ -1,4 +1,8 @@
+﻿streamlit
 pandas
 requests
-jupyterlab
-ipykernel
+matplotlib
+geopandas
+shapely
+pyogrio
+pillow
