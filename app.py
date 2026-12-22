@@ -23,6 +23,14 @@ try:
         coletar_pib_municipal,
         coletar_pib_setorial,
     )
+    from src.pericia.laudo_proagro import (
+        EVENTOS_PROAGRO,
+        calcular_microtopografia_tpi,
+        coletar_reanalise_era5_ciclo,
+        consultar_operacao_proagro_sqlite,
+        emitir_laudo_pericial,
+        obter_centroide_municipio,
+    )
     from src.coleta.ambiental import (
         calcular_uso_terra_e_carbono,
         coletar_desmatamento_prodes_wfs,
@@ -213,8 +221,8 @@ try:
     k3.metric(f"SICOR ({ref_curta})", f"{qtd_ops:,}".replace(",", "."))
     k4.metric("Proagro / Queimadas", f"{qtd_rcp:,} RCP | {len(gdf_focos)} focos")
 
-    aba1, aba2, aba3, aba4, aba5 = st.tabs([
-        "Economia & Setores", "Social & Censo Agro", "Credito & Proagro", "Ambiental & Mapas", "Portfolio (Prancha PNG)"
+    aba1, aba2, aba3, aba4, aba5, aba6 = st.tabs([
+        "Economia & Setores", "Social & Censo Agro", "Credito & Proagro", "Ambiental & Mapas", "Portfolio (Prancha PNG)", "Pericia Proagro (Ref. BACEN)"
     ])
     with aba1:
         c1, c2 = st.columns(2)
@@ -259,6 +267,86 @@ try:
             mime="image/png",
         )
         st.image(img_buf, width=720)
+
+
+    with aba6:
+        st.subheader("Pericia Agroclimatica e Sensoriamento Remoto por Referencia BACEN")
+        st.caption("Cruza a operacao/gleba do Proagro (RCP) com microtopografia SRTM/TPI, umidade do solo (0-7cm), balanco hidrico, temperatura ajustada e criterios GEE.")
+
+        c_p1, c_p2, c_p3 = st.columns([2, 2, 1])
+        ref_input = c_p1.text_input("Referencia BACEN do Proagro", value="20241109083")
+        evento_sel = c_p2.selectbox("Evento Informado no RCP (ou auto-detectado)", list(EVENTOS_PROAGRO.values()), index=0)
+        btn_laudo = c_p3.button("Gerar Laudo Pericial", type="primary")
+
+        d_col1, d_col2, d_col3, d_col4 = st.columns(4)
+        dt_plantio = d_col1.text_input("Data Plantio (AAAA-MM-DD)", value="2024-09-18")
+        dt_colheita = d_col2.text_input("Data Colheita (AAAA-MM-DD)", value="2025-01-26")
+        dt_ev_ini = d_col3.text_input("Inicio do Evento (RCP)", value="2024-11-15")
+        dt_ev_fim = d_col4.text_input("Fim do Evento (RCP)", value="2024-12-20")
+
+        if btn_laudo and ref_input.strip():
+            with st.spinner("Consultando SICOR/RCP, microtopografia SRTM/TPI e serie agroclimatica ERA5-Land..."):
+                db_local = RAIZ / "dados" / "sicor_local" / "sicor_territorio.db"
+                dados_sicor = consultar_operacao_proagro_sqlite(ref_input, db_local)
+
+                cod_mun_pericia = cod_ibge
+                if dados_sicor.get("encontrado"):
+                    st.success(f"Operacao {ref_input} localizada na base SICOR/RCP!")
+                    comp = dados_sicor.get("complemento", {})
+                    if comp.get("CD_IBGE_MUNICIPIO"):
+                        cod_mun_pericia = str(int(float(comp["CD_IBGE_MUNICIPIO"])))
+                    if dados_sicor.get("rcp"):
+                        st.markdown("**Registros RCP_BASICO encontrados:**")
+                        st.dataframe(pd.DataFrame(dados_sicor["rcp"]))
+                        rcp0 = dados_sicor["rcp"][0]
+                        cd_ev = str(rcp0.get("CD_EVENTO", "")).strip()
+                        if cd_ev in EVENTOS_PROAGRO:
+                            evento_sel = EVENTOS_PROAGRO[cd_ev]
+                else:
+                    st.info("Executando analise pericial com base nas coordenadas do municipio selecionado e janela informada.")
+
+                lat_g, lon_g, nome_mun_g = obter_centroide_municipio(cod_mun_pericia)
+                topo = calcular_microtopografia_tpi(lat_g, lon_g)
+                df_clima = coletar_reanalise_era5_ciclo(lat_g, lon_g, dt_plantio, dt_colheita, topo["penalizacao_geada_c"])
+
+                if df_clima.empty:
+                    st.error("Nao foi possivel obter a serie climatica para o intervalo de datas informado.")
+                else:
+                    laudo = emitir_laudo_pericial(
+                        ref_bacen=ref_input, municipio_nome=nome_mun_g, lat=lat_g, lon=lon_g,
+                        evento_informado=evento_sel, data_plantio=dt_plantio, data_colheita=dt_colheita,
+                        data_evento_ini=dt_ev_ini, data_evento_fim=dt_ev_fim, topo=topo, df_clima=df_clima
+                    )
+
+                    if laudo["confirmado"]:
+                        st.success(laudo["status_laudo"])
+                    else:
+                        st.warning(laudo["status_laudo"])
+
+                    m1, m2, m3, m4 = st.columns(4)
+                    m1.metric("Chuva Ciclo", f"{laudo['metricas']['chuva_ciclo_mm']} mm")
+                    m2.metric("Balanco Hidrico", f"{laudo['metricas']['balanco_mm']:+} mm")
+                    m3.metric("Umidade Solo Min", f"{laudo['metricas']['umidade_solo_min']} m3/m3")
+                    m4.metric("Temp Min Ajustada", f"{laudo['metricas']['tmin_ajustada_c']} C")
+
+                    st.markdown("**Evolucao Diaria: Precipitacao (mm) vs Evapotranspiracao ET0 (mm)**")
+                    st.line_chart(df_clima.set_index("date")[["precipitation_sum", "et0_fao_evapotranspiration"]])
+
+                    st.markdown("**Umidade Volumetrica do Solo (0-7cm) e Temperatura Minima Ajustada por TPI**")
+                    st.line_chart(df_clima.set_index("date")[["Soil_Moisture_m3m3", "T_min_Ajustada"]])
+
+                    st.markdown("---")
+                    st.markdown(laudo["texto_laudo"])
+
+                    st.download_button(
+                        label=f"Baixar Laudo Pericial Completo (Ref_{ref_input}.md)",
+                        data=laudo["texto_laudo"],
+                        file_name=f"laudo_pericial_proagro_{ref_input}.md",
+                        mime="text/markdown",
+                    )
+
+                    with st.expander("Ver Script Google Earth Engine (GEE) pre-configurado para esta Gleba"):
+                        st.code(laudo["script_gee"], language="javascript")
 
 except Exception as erro:
     st.error(f"Erro ao carregar modulo: {erro}")
