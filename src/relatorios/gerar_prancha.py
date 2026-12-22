@@ -8,7 +8,7 @@ def gerar_infografico_portfolio(
 ):
     fig = plt.figure(figsize=(14, 17), facecolor="#F4F6F5")
     ax_header = fig.add_axes([0, 0.88, 1, 0.12], facecolor="#1E352F")
-    ax_header.axis("off")
+    ax_header.set_xticks([]); ax_header.set_yticks([])
     ax_header.text(0.04, 0.62, "Território Inteligente", color="white", fontsize=28, fontweight="bold", va="center")
     ax_header.text(0.04, 0.28, "Análise Socioeconômica, Crédito Rural e Geoprocessamento Ambiental", color="#A8C5BC", fontsize=13, va="center")
     ax_header.text(0.96, 0.62, "v1.0 • Portfólio", color="#D4E6DF", fontsize=12, fontweight="bold", ha="right", va="center")
@@ -53,7 +53,7 @@ def gerar_infografico_portfolio(
         ax_m.set_xlabel(titulo, fontsize=10, fontweight="bold", color="#1E352F", labelpad=8)
 
     ax_footer = fig.add_axes([0, 0.05, 1, 0.06], facecolor="#1E352F")
-    ax_footer.axis("off")
+    ax_footer.set_xticks([]); ax_footer.set_yticks([])
     ax_footer.text(0.04, 0.5, "GitHub: leonidasvelloso-debug / territorio-inteligente", color="white", fontsize=11, fontweight="bold", va="center")
     ax_footer.text(0.96, 0.5, "Leônidas Pompeu", color="#D4E6DF", fontsize=11, ha="right", va="center")
     fig.text(0.04, 0.025, "Fontes: IBGE (SIDRA / Malhas) • Banco Central do Brasil (SICOR / Proagro) • INPE (BDQueimadas / PRODES) • QGIS", fontsize=8.5, color="#5A6B65")
