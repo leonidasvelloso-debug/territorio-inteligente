@@ -13,12 +13,31 @@ def obter_geometria_municipio(codigo_ibge: str) -> gpd.GeoDataFrame:
 
 def coletar_focos_queimadas_municipio(codigo_ibge: str, ano: int = 2025, mes: int = 8) -> gpd.GeoDataFrame:
     gdf_mun = obter_geometria_municipio(codigo_ibge)
+    minx, miny, maxx, maxy = gdf_mun.total_bounds
     url = f"{URL_QUEIMADAS_INPE}/focos_mensal_br_{ano}{mes:02d}.csv"
-    df = pd.read_csv(url)
-    cols_lower = {c.lower(): c for c in df.columns}
-    col_lat = cols_lower.get("lat") or cols_lower.get("latitude")
-    col_lon = cols_lower.get("lon") or cols_lower.get("longitude")
-    gdf_focos = gpd.GeoDataFrame(df, geometry=gpd.points_from_xy(df[col_lon], df[col_lat]), crs="EPSG:4326")
+
+    blocos_filtrados = []
+    for chunk in pd.read_csv(url, chunksize=100_000, low_memory=False):
+        cols = {c.lower(): c for c in chunk.columns}
+        c_lat = cols.get("lat") or cols.get("latitude")
+        c_lon = cols.get("lon") or cols.get("longitude")
+        if not c_lat or not c_lon:
+            break
+        sub = chunk[
+            (chunk[c_lon] >= minx) & (chunk[c_lon] <= maxx) &
+            (chunk[c_lat] >= miny) & (chunk[c_lat] <= maxy)
+        ]
+        if not sub.empty:
+            blocos_filtrados.append(sub)
+
+    if not blocos_filtrados:
+        return gpd.GeoDataFrame()
+
+    df_recorte = pd.concat(blocos_filtrados, ignore_index=True)
+    cols = {c.lower(): c for c in df_recorte.columns}
+    c_lat = cols.get("lat") or cols.get("latitude")
+    c_lon = cols.get("lon") or cols.get("longitude")
+    gdf_focos = gpd.GeoDataFrame(df_recorte, geometry=gpd.points_from_xy(df_recorte[c_lon], df_recorte[c_lat]), crs="EPSG:4326")
     focos_mun = gpd.sjoin(gdf_focos, gdf_mun[["geometry"]], how="inner", predicate="within")
     return focos_mun.drop(columns=["index_right"], errors="ignore")
 
@@ -28,10 +47,10 @@ def coletar_desmatamento_prodes_wfs(codigo_ibge: str, ano_inicio: int = 2020) ->
     params = {
         "service": "WFS", "version": "2.0.0", "request": "GetFeature",
         "typeName": "prodes-legal-amz:yearly_deforestation", "outputFormat": "application/json",
-        "bbox": f"{miny},{minx},{maxy},{maxx},urn:ogc:def:crs:EPSG::4326", "count": 2000,
+        "bbox": f"{miny},{minx},{maxy},{maxx},urn:ogc:def:crs:EPSG::4326", "count": 1000,
     }
     try:
-        resp = requests.get(URL_TERRABRASILIS_WFS, params=params, timeout=45)
+        resp = requests.get(URL_TERRABRASILIS_WFS, params=params, timeout=30)
         if not resp.ok:
             return gpd.GeoDataFrame()
         gdf_prodes = gpd.read_file(resp.text)
@@ -57,16 +76,7 @@ def calcular_uso_terra_e_carbono(codigo_ibge: str, pasta_dados: Path = None) -> 
         area_lavoura_ha = 0.0
     area_rem_ha = max(area_total_ha - area_lavoura_ha, 0.0)
     return pd.DataFrame([
-        {"Classe": "Área Territorial Total (IBGE)", "Area_ha": round(area_total_ha, 1), "Carbono_Estimado_tC": None},
-        {"Classe": "Área Colhida Agrícola (PAM)", "Area_ha": round(area_lavoura_ha, 1), "Carbono_Estimado_tC": round(area_lavoura_ha * 5.0, 1)},
-        {"Classe": "Demais Usos / Vegetação Remanescente (Est.)", "Area_ha": round(area_rem_ha, 1), "Carbono_Estimado_tC": round(area_rem_ha * 115.0, 1)},
+        {"Classe": "Area Territorial Total (IBGE)", "Area_ha": round(area_total_ha, 1), "Carbono_Estimado_tC": None},
+        {"Classe": "Area Colhida Agricola (PAM)", "Area_ha": round(area_lavoura_ha, 1), "Carbono_Estimado_tC": round(area_lavoura_ha * 5.0, 1)},
+        {"Classe": "Demais Usos / Vegetacao Remanescente (Est.)", "Area_ha": round(area_rem_ha, 1), "Carbono_Estimado_tC": round(area_rem_ha * 115.0, 1)},
     ])
-
-def exportar_camada_ambiental_qgis(codigo_ibge: str, prefixo: str, gdf_focos: gpd.GeoDataFrame, pasta_raiz: Path = None) -> Path:
-    if pasta_raiz is None:
-        pasta_raiz = Path(__file__).resolve().parents[2]
-    arquivo_gpkg = pasta_raiz / "gis" / f"{prefixo}_territorio.gpkg"
-    arquivo_gpkg.parent.mkdir(parents=True, exist_ok=True)
-    if not gdf_focos.empty:
-        gdf_focos.to_file(arquivo_gpkg, layer="focos_queimadas", driver="GPKG")
-    return arquivo_gpkg
