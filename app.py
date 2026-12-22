@@ -1,5 +1,7 @@
+import io
 import sys
 from pathlib import Path
+import matplotlib.pyplot as plt
 import pandas as pd
 import streamlit as st
 
@@ -25,6 +27,7 @@ try:
         calcular_uso_terra_e_carbono,
         coletar_desmatamento_prodes_wfs,
         coletar_focos_queimadas_municipio,
+        obter_geometria_municipio,
     )
 
     ARQ_SICOR = RAIZ / "dados" / "processados" / "sicor_resumo_cloud.csv.gz"
@@ -52,6 +55,89 @@ try:
             coletar_educacao_municipio(cod),
         )
 
+    def montar_prancha_memoria(mun_nome, uf_sigla, cod_ibge, rotulo_card, valor_card, df_pib, df_set, df_edu, qtd_ops, qtd_rcp, gdf_focos, gdf_prodes, incluir_prodes):
+        fig = plt.figure(figsize=(14, 15), facecolor="#F4F6F5")
+
+        ax_h = fig.add_axes([0, 0.88, 1, 0.12], facecolor="#1E352F")
+        ax_h.set_xticks([]); ax_h.set_yticks([])
+        for s in ax_h.spines.values(): s.set_visible(False)
+        ax_h.text(0.04, 0.62, "Territorio Inteligente", color="white", fontsize=26, fontweight="bold", va="center")
+        ax_h.text(0.04, 0.28, "Analise Socioeconomica, Credito Rural e Geoprocessamento Ambiental", color="#A8C5BC", fontsize=12, va="center")
+        ax_h.text(0.96, 0.62, "v1.0 - Portfolio Web", color="#D4E6DF", fontsize=11, fontweight="bold", ha="right", va="center")
+        ax_h.text(0.96, 0.28, f"{mun_nome} - {uf_sigla} (IBGE: {cod_ibge})", color="white", fontsize=12, ha="right", va="center")
+
+        fig.text(0.04, 0.845, "Indicadores Territoriais Consolidados", fontsize=16, fontweight="bold", color="#1E352F")
+        ax_k = fig.add_axes([0.04, 0.56, 0.45, 0.26], facecolor="white")
+        ax_k.set_xticks([]); ax_k.set_yticks([])
+        for s in ax_k.spines.values(): s.set_edgecolor("#D0D7D4")
+
+        ano_pib = df_pib["ano"].iloc[-1] if not df_pib.empty else "2023"
+        ano_set = df_set["ano"].iloc[0] if not df_set.empty else "2021"
+        mapa_s = {"513": "Agropecuaria", "517": "Industria", "6575": "Servicos / Comercio", "525": "Adm. Publica"}
+        lider = mapa_s.get(str(df_set["cod_var"].iloc[0]), "N/D") if not df_set.empty else "N/D"
+
+        kpis = {
+            rotulo_card: valor_card,
+            f"PIB Municipal ({ano_pib})": f"R$ {df_pib['pib_corrente'].iloc[-1]/1_000_000:,.2f} Bilhoes" if not df_pib.empty else "N/D",
+            f"Atividade Lider ({ano_set})": lider,
+            "Alfabetizacao (Censo 2022)": f"{df_edu['valor'].iloc[0]:.2f}%" if not df_edu.empty else "N/D",
+            f"SICOR ({valor_card})": f"{qtd_ops:,} operacoes",
+            "Proagro / Queimadas": f"{qtd_rcp:,} RCP | {len(gdf_focos):,} focos",
+        }
+        for idx, (rot, val) in enumerate(kpis.items()):
+            col, lin = idx % 2, idx // 2
+            x, y = 0.05 + col * 0.49, 0.78 - lin * 0.30
+            ax_k.text(x, y, rot, fontsize=9.5, color="#5A6B65", fontweight="bold")
+            ax_k.text(x, y - 0.12, str(val), fontsize=11.5, color="#1E352F", fontweight="bold")
+
+        ax_g = fig.add_axes([0.54, 0.56, 0.42, 0.26], facecolor="white")
+        if not df_set.empty:
+            nomes = [mapa_s.get(str(c), str(s)[:18]) for c, s in zip(df_set["cod_var"], df_set["setor"])]
+            vals = (df_set["valor_mil_rs"] / 1_000).tolist()
+            ax_g.barh(nomes[::-1], vals[::-1], color="#2D6A4F")
+            ax_g.set_title(f"Valor Adicionado por Setor - {ano_set} (R$ Milhoes)", fontsize=10, fontweight="bold", color="#1E352F")
+            ax_g.grid(axis="x", linestyle="--", alpha=0.4)
+
+        fig.text(0.04, 0.50, "Mapas Tematicos (GeoPandas + Dados Oficiais)", fontsize=16, fontweight="bold", color="#1E352F")
+        gdf_mun = obter_geometria_municipio(cod_ibge)
+        minx, miny, maxx, maxy = gdf_mun.total_bounds
+        mx, my = (maxx - minx) * 0.15, (maxy - miny) * 0.15
+
+        estilos = [
+            ("#2D6A4F", f"Limite ({ano_pib})"),
+            ("#1D3557", f"SICOR ({valor_card})"),
+            ("#D8E2DC", f"Queimadas ({len(gdf_focos)})"),
+            ("#52B788", "PRODES (2020+)" if incluir_prodes else "Cobertura Territorial"),
+        ]
+        for i, (cor, tit) in enumerate(estilos):
+            x0 = 0.04 + i * 0.235
+            ax_m = fig.add_axes([x0, 0.15, 0.215, 0.32], facecolor="white")
+            ax_m.set_xticks([]); ax_m.set_yticks([])
+            for s in ax_m.spines.values(): s.set_edgecolor("#D0D7D4")
+            ax_m.set_xlim(minx - mx, maxx + mx)
+            ax_m.set_ylim(miny - my, maxy + my)
+            gdf_mun.plot(ax=ax_m, color=cor, edgecolor="#1B4332", linewidth=1.4, alpha=0.85, hatch="//" if i == 3 and gdf_prodes.empty else None)
+            if i == 1:
+                ax_m.text(gdf_mun.centroid.x.iloc[0], gdf_mun.centroid.y.iloc[0], f"{qtd_ops:,} ops
+{qtd_rcp:,} RCP", ha="center", va="center", color="white", fontsize=8.5, fontweight="bold")
+            elif i == 2 and not gdf_focos.empty and "geometry" in gdf_focos.columns:
+                gpd.GeoDataFrame(gdf_focos, crs="EPSG:4326").plot(ax=ax_m, color="#D62828", markersize=25, edgecolor="white", linewidth=0.5, zorder=5)
+            elif i == 3 and not gdf_prodes.empty:
+                gdf_prodes.plot(ax=ax_m, color="#E76F51", edgecolor="none", zorder=5)
+            ax_m.set_xlabel(tit, fontsize=9.5, fontweight="bold", color="#1E352F", labelpad=8)
+
+        ax_f = fig.add_axes([0, 0.04, 1, 0.06], facecolor="#1E352F")
+        ax_f.set_xticks([]); ax_f.set_yticks([])
+        for s in ax_f.spines.values(): s.set_visible(False)
+        ax_f.text(0.04, 0.5, "GitHub: leonidasvelloso-debug / territorio-inteligente", color="white", fontsize=10.5, fontweight="bold", va="center")
+        ax_f.text(0.96, 0.5, "Leonidas Pompeu", color="#D4E6DF", fontsize=10.5, ha="right", va="center")
+
+        buf = io.BytesIO()
+        plt.savefig(buf, format="png", dpi=180)
+        plt.close(fig)
+        buf.seek(0)
+        return buf
+
     st.sidebar.header("Parametros da Pesquisa")
     nome_busca = st.sidebar.text_input("Nome do municipio", value="Ituporanga")
     uf_busca = st.sidebar.text_input("UF (opcional)", value="SC").strip().upper()
@@ -66,7 +152,8 @@ try:
             m_fim = m_ini
         pares = [(ano_sel, m) for m in range(m_ini, m_fim + 1)]
         rotulo_periodo = f"Ano {ano_sel} ({m_ini:02d}/{ano_sel} a {m_fim:02d}/{ano_sel})"
-        ref_curta = str(ano_sel)
+        rotulo_card = f"Periodo ({m_ini:02d}/{ano_sel}-{m_fim:02d}/{ano_sel})"
+        ref_curta = f"Ano {ano_sel}"
     else:
         safra_sel = st.sidebar.selectbox("Safra", ["2025/2026", "2024/2025", "2023/2024", "2022/2023", "2021/2022"], index=1)
         m_ini = st.sidebar.selectbox("Mes Inicio", list(MESES.keys()), index=6, format_func=lambda x: f"{x:02d} - {MESES[x]}")
@@ -78,7 +165,8 @@ try:
             i2 = i1
         pares = [(ano1 if m >= 7 else ano2, m) for m in ordem[i1 : i2 + 1]]
         rotulo_periodo = f"Safra {safra_sel} ({pares[0][1]:02d}/{pares[0][0]} a {pares[-1][1]:02d}/{pares[-1][0]})"
-        ref_curta = safra_sel
+        rotulo_card = f"Periodo ({pares[0][1]:02d}/{pares[0][0]}-{pares[-1][1]:02d}/{pares[-1][0]})"
+        ref_curta = f"Safra {safra_sel}"
 
     incluir_prodes = st.sidebar.checkbox("Incluir PRODES (Amazonia Legal)", value=False)
 
@@ -126,7 +214,9 @@ try:
     k3.metric(f"SICOR ({ref_curta})", f"{qtd_ops:,}".replace(",", "."))
     k4.metric("Proagro / Queimadas", f"{qtd_rcp:,} RCP | {len(gdf_focos)} focos")
 
-    aba1, aba2, aba3, aba4 = st.tabs(["Economia & Setores", "Social & Censo Agro", "Credito & Proagro", "Ambiental & Mapas"])
+    aba1, aba2, aba3, aba4, aba5 = st.tabs([
+        "Economia & Setores", "Social & Censo Agro", "Credito & Proagro", "Ambiental & Mapas", "Portfolio (Prancha PNG)"
+    ])
     with aba1:
         c1, c2 = st.columns(2)
         with c1:
@@ -156,6 +246,20 @@ try:
         if not gdf_focos.empty and "geometry" in gdf_focos.columns:
             g_f = gpd.GeoDataFrame(gdf_focos, crs="EPSG:4326")
             st.map(pd.DataFrame({"lat": g_f.geometry.y, "lon": g_f.geometry.x}))
+    with aba5:
+        st.markdown("**Prancha Executiva de Portfolio (gerada sob demanda para o municipio e periodo selecionados)**")
+        img_buf = montar_prancha_memoria(
+            mun_sel["municipio"], mun_sel["uf"], cod_ibge, rotulo_card, ref_curta,
+            df_pib, df_set, df_edu, qtd_ops, qtd_rcp, gdf_focos, gdf_prodes, incluir_prodes
+        )
+        prefixo_arq = mun_sel["municipio"].lower().replace(" ", "_")
+        st.download_button(
+            label=f"Baixar Prancha PNG ({mun_sel['municipio']} - {mun_sel['uf']})",
+            data=img_buf,
+            file_name=f"portfolio_{prefixo_arq}.png",
+            mime="image/png",
+        )
+        st.image(img_buf, width=720)
 
 except Exception as erro:
     st.error(f"Erro ao carregar modulo: {erro}")
