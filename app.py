@@ -28,7 +28,6 @@ st.caption("Por Leônidas Pompeu • Fontes: IBGE, Banco Central (SICOR/Proagro)
 
 ARQ_SICOR = RAIZ / "dados" / "processados" / "sicor_resumo_cloud.csv.gz"
 
-@st.cache_data(ttl=86400)
 def carregar_sicor():
     if ARQ_SICOR.exists():
         return pd.read_csv(ARQ_SICOR, dtype={"codigo_ibge": str})
@@ -148,3 +147,4 @@ with aba4:
     if not gdf_focos.empty and "geometry" in gdf_focos.columns:
         g_f = gpd.GeoDataFrame(gdf_focos, crs="EPSG:4326")
         st.map(pd.DataFrame({"lat": g_f.geometry.y, "lon": g_f.geometry.x}))
+
