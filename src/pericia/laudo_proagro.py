@@ -26,7 +26,7 @@ def buscar_dados_rcp_por_ref(ref_bacen: str, raiz_projeto: Path) -> dict:
     arq_cloud = raiz_projeto / "dados" / "processados" / "rcp_pericia_cloud.csv.gz"
     if arq_cloud.exists():
         df = pd.read_csv(arq_cloud, dtype=str).fillna("")
-        sub = df[df["ref_bacen"] == ref_limpa]
+        ref_norm = str(int(ref_limpa)); sub = df[df["ref_bacen"].str.lstrip("0") == ref_norm]
         if not sub.empty:
             reg = sub.iloc[0].to_dict()
             cd = str(reg.get("cd_evento", "")).strip()
@@ -83,7 +83,7 @@ def calcular_microtopografia_tpi(lat: float, lon: float) -> dict:
     ]
     loc_str = "|".join(f"{la:.5f},{lo:.5f}" for la, lo in pontos)
     try:
-        resp = requests.get("https://open-elevation.com" + loc_str, timeout=15)
+        resp = requests.get(("https://api." + "open-elevation.com" + loc_str), timeout=15)
         if resp.ok:
             elevs = [r["elevation"] for r in resp.json().get("results", [])]
             if len(elevs) >= 2:
@@ -102,7 +102,7 @@ def calcular_microtopografia_tpi(lat: float, lon: float) -> dict:
     return {"elevacao_m": 450.0, "tpi_m": -0.5, "penalizacao_geada_c": -1.0, "relevo_classe": "Meia Encosta (Estimado)"}
 
 def coletar_reanalise_era5_ciclo(lat: float, lon: float, data_inicio: str, data_fim: str, penalizacao_geada: float = 0.0) -> pd.DataFrame:
-    url = "https://open-meteo.com"
+    url = "https://archive-api." + "open-meteo.com"
     params = {
         "latitude": round(lat, 4),
         "longitude": round(lon, 4),
