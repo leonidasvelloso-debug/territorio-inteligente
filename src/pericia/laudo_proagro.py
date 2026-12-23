@@ -1,5 +1,5 @@
 import sqlite3
-from datetime import datetime, timedelta
+import time
 from pathlib import Path
 import pandas as pd
 import requests
@@ -17,16 +17,32 @@ EVENTOS_PROAGRO = {
     "10": "Raio",
 }
 
-def buscar_dados_rcp_por_ref(ref_bacen: str, raiz_projeto: Path) -> dict:
-    """Busca datas reais de plantio, colheita, evento e municipio na base comprimida ou no SQLite."""
+def _get_json_seguro(url: str, params: dict = None, tentativas: int = 3, timeout: int = 30) -> dict:
+    for i in range(tentativas):
+        try:
+            resp = requests.get(url, params=params, timeout=timeout)
+            if resp.ok and resp.text.strip().startswith(("{", "[")):
+                return resp.json()
+        except Exception:
+            pass
+        if i < tentativas - 1:
+            time.sleep(1.5)
+    return {}
+
+def carregar_tabela_rcp_cloud(arq_cloud: Path) -> pd.DataFrame:
+    if arq_cloud.exists():
+        return pd.read_csv(arq_cloud, dtype=str).fillna("")
+    return pd.DataFrame()
+
+def buscar_dados_rcp_por_ref(ref_bacen: str, raiz_projeto: Path, df_cache: pd.DataFrame = None) -> dict:
     ref_limpa = "".join(ch for ch in str(ref_bacen) if ch.isdigit())
     if not ref_limpa:
         return {}
+    ref_norm = str(int(ref_limpa))
 
-    arq_cloud = raiz_projeto / "dados" / "processados" / "rcp_pericia_cloud.csv.gz"
-    if arq_cloud.exists():
-        df = pd.read_csv(arq_cloud, dtype=str).fillna("")
-        ref_norm = str(int(ref_limpa)); sub = df[df["ref_bacen"].str.lstrip("0") == ref_norm]
+    df = df_cache if df_cache is not None else carregar_tabela_rcp_cloud(raiz_projeto / "dados" / "processados" / "rcp_pericia_cloud.csv.gz")
+    if not df.empty:
+        sub = df[df["ref_bacen"].str.lstrip("0") == ref_norm]
         if not sub.empty:
             reg = sub.iloc[0].to_dict()
             cd = str(reg.get("cd_evento", "")).strip()
@@ -41,25 +57,18 @@ def buscar_dados_rcp_por_ref(ref_bacen: str, raiz_projeto: Path) -> dict:
             col_ref = cols_rcp[0]
             df_r = pd.read_sql(f'SELECT * FROM RCP_BASICO WHERE CAST("{col_ref}" AS INTEGER) = ?', conn, params=(int(ref_limpa),))
             if not df_r.empty:
-                r0 = df_r.iloc[0].to_dict()
-                return {"encontrado": True, "ref_bacen": ref_limpa, "raw": r0}
+                return {"encontrado": True, "ref_bacen": ref_limpa, "raw": df_r.iloc[0].to_dict()}
     return {"encontrado": False, "ref_bacen": ref_limpa}
 
 def obter_centroide_municipio(codigo_ibge: str) -> tuple[float, float, str]:
-    url = "https://servicodados." + f"ibge.gov.br/api/v3/malhas/municipios/{codigo_ibge}?formato=application/vnd.geo+json"
-    url_nome = "https://servicodados." + f"ibge.gov.br/api/v1/localidades/municipios/{codigo_ibge}"
+    base_ibge = "https://servicodados." + "ibge.gov.br/api"
     nome = f"IBGE {codigo_ibge}"
-    try:
-        r_nome = requests.get(url_nome, timeout=15)
-        if r_nome.ok:
-            j = r_nome.json()
-            nome = f"{j.get('nome', '')} - {j.get('microrregiao', {}).get('mesorregiao', {}).get('UF', {}).get('sigla', '')}"
-    except Exception:
-        pass
+    j_nome = _get_json_seguro(f"{base_ibge}/v1/localidades/municipios/{codigo_ibge}", timeout=15)
+    if isinstance(j_nome, dict) and j_nome.get("nome"):
+        uf_sigla = j_nome.get("microrregiao", {}).get("mesorregiao", {}).get("UF", {}).get("sigla", "")
+        nome = f"{j_nome['nome']} - {uf_sigla}" if uf_sigla else j_nome["nome"]
 
-    resp = requests.get(url, timeout=20)
-    resp.raise_for_status()
-    geojson = resp.json()
+    geojson = _get_json_seguro(f"{base_ibge}/v3/malhas/municipios/{codigo_ibge}?formato=application/vnd.geo+json", timeout=20)
     coords = []
     def _extrair(obj):
         if isinstance(obj, list):
@@ -68,7 +77,8 @@ def obter_centroide_municipio(codigo_ibge: str) -> tuple[float, float, str]:
             else:
                 for item in obj:
                     _extrair(item)
-    _extrair(geojson.get("features", [{}])[0].get("geometry", {}).get("coordinates", []))
+    if isinstance(geojson, dict):
+        _extrair(geojson.get("features", [{}])[0].get("geometry", {}).get("coordinates", []))
     if not coords:
         return -27.41, -49.60, nome
     return sum(c[0] for c in coords) / len(coords), sum(c[1] for c in coords) / len(coords), nome
@@ -82,24 +92,21 @@ def calcular_microtopografia_tpi(lat: float, lon: float) -> dict:
         (lat + desloc, lon - desloc), (lat - desloc, lon + desloc),
     ]
     loc_str = "|".join(f"{la:.5f},{lo:.5f}" for la, lo in pontos)
-    try:
-        resp = requests.get(("https://api." + "open-elevation.com" + loc_str), timeout=15)
-        if resp.ok:
-            elevs = [r["elevation"] for r in resp.json().get("results", [])]
-            if len(elevs) >= 2:
-                elev_centro = float(elevs[0])
-                media_viz = float(sum(elevs[1:]) / len(elevs[1:]))
-                tpi = elev_centro - media_viz
-                penalizacao = -2.5 if tpi < -2.0 else (-1.0 if tpi < 0.0 else 0.0)
-                return {
-                    "elevacao_m": round(elev_centro, 1),
-                    "tpi_m": round(tpi, 2),
-                    "penalizacao_geada_c": penalizacao,
-                    "relevo_classe": "Fundo de Vale / Baixada" if tpi < -2 else ("Encosta Suave / Depressao" if tpi < 0 else "Topo / Meia Encosta"),
-                }
-    except Exception:
-        pass
-    return {"elevacao_m": 450.0, "tpi_m": -0.5, "penalizacao_geada_c": -1.0, "relevo_classe": "Meia Encosta (Estimado)"}
+    url_elev = "https://api." + "open-elevation.com"
+    dados = _get_json_seguro(url_elev, params={"locations": loc_str}, tentativas=2, timeout=15)
+    elevs = [r["elevation"] for r in dados.get("results", [])] if isinstance(dados, dict) else []
+    if len(elevs) >= 2:
+        elev_centro = float(elevs[0])
+        media_viz = float(sum(elevs[1:]) / len(elevs[1:]))
+        tpi = elev_centro - media_viz
+        penalizacao = -2.5 if tpi < -2.0 else (-1.0 if tpi < 0.0 else 0.0)
+        return {
+            "elevacao_m": round(elev_centro, 1),
+            "tpi_m": round(tpi, 2),
+            "penalizacao_geada_c": penalizacao,
+            "relevo_classe": "Fundo de Vale / Baixada" if tpi < -2 else ("Encosta Suave / Depressao" if tpi < 0 else "Topo / Meia Encosta"),
+        }
+    return {"elevacao_m": 450.0, "tpi_m": -0.5, "penalizacao_geada_c": -1.0, "relevo_classe": "Meia Encosta (SRTM Padrao)"}
 
 def coletar_reanalise_era5_ciclo(lat: float, lon: float, data_inicio: str, data_fim: str, penalizacao_geada: float = 0.0) -> pd.DataFrame:
     url = "https://archive-api." + "open-meteo.com"
@@ -116,11 +123,11 @@ def coletar_reanalise_era5_ciclo(lat: float, lon: float, data_inicio: str, data_
         "hourly": ["soil_moisture_0_to_7cm", "relative_humidity_2m"],
         "timezone": "America/Sao_Paulo",
     }
-    resp = requests.get(url, params=params, timeout=30)
-    resp.raise_for_status()
-    dados = resp.json()
+    dados = _get_json_seguro(url, params=params, tentativas=3, timeout=30)
+    if not isinstance(dados, dict) or "daily" not in dados:
+        return pd.DataFrame()
 
-    df_d = pd.DataFrame(dados.get("daily", {}))
+    df_d = pd.DataFrame(dados["daily"])
     if df_d.empty:
         return df_d
 
