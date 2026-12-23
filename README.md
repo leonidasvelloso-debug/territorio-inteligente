@@ -1,6 +1,6 @@
 # Territorio Inteligente ? Analise Socioambiental e Geoprocessamento
 
-### [Acesse o Painel Interativo ao Vivo (Streamlit Web App)](https://streamlit.app)
+### ### [Acesse o Painel Interativo ao Vivo (Streamlit Web App)](https://territorio-inteligente-hbkkh6bnbxeehkzmxkjbtp.streamlit.app/)
 
 Plataforma modular desenvolvida em **Python** e integrada ao **QGIS** para diagnostico territorial multidimensional de municipios brasileiros, cruzando indicadores economicos, sociais, credito rural e monitoramento ambiental.
 
