@@ -69,6 +69,9 @@ def analisar(ref, rcp, nome_mun, forma):
         texto = texto[inicio:fim if fim >= 0 else None]
     resumo = {"Latitude": lat, "Longitude": lon, "Area aprox. (ha)": round(area, 2),
               "TPI (m)": topo["tpi_m"], "Parecer": laudo["status_laudo"]}
+    if hasattr(forma, 'geom_type'):
+        from src.pericia.gee_analise import secao_gee
+        texto = texto.strip() + '\n\n' + secao_gee(forma, rcp)
     return resumo, texto.strip()
 
 
