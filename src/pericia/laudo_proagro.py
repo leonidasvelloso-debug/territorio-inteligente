@@ -106,7 +106,7 @@ def calcular_microtopografia_tpi(lat: float, lon: float) -> dict:
             "penalizacao_geada_c": penalizacao,
             "relevo_classe": "Fundo de Vale / Baixada" if tpi < -2 else ("Encosta Suave / Depressao" if tpi < 0 else "Topo / Meia Encosta"),
         }
-    return {"elevacao_m": 450.0, "tpi_m": -0.5, "penalizacao_geada_c": -1.0, "relevo_classe": "Meia Encosta (SRTM Padrao)"}
+    return {"elevacao_m": 450.0, "tpi_m": -0.5, "penalizacao_geada_c": -1.0, "relevo_classe": "ESTIMADO - consulta de elevacao falhou"}
 
 def coletar_reanalise_era5_ciclo(lat: float, lon: float, data_inicio: str, data_fim: str, penalizacao_geada: float = 0.0) -> pd.DataFrame:
     url = "https://archive-api.open-meteo.com/v1/archive"
