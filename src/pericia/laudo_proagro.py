@@ -92,7 +92,7 @@ def calcular_microtopografia_tpi(lat: float, lon: float) -> dict:
         (lat + desloc, lon - desloc), (lat - desloc, lon + desloc),
     ]
     loc_str = "|".join(f"{la:.5f},{lo:.5f}" for la, lo in pontos)
-    url_elev = "https" + "://api." + "open-elevation.com"
+    url_elev = "https://open-elevation.com/api/v1/lookup"
     dados = _get_json_seguro(url_elev, params={"locations": loc_str}, tentativas=2, timeout=15)
     elevs = [r["elevation"] for r in dados.get("results", [])] if isinstance(dados, dict) else []
     if len(elevs) >= 2:
@@ -109,7 +109,7 @@ def calcular_microtopografia_tpi(lat: float, lon: float) -> dict:
     return {"elevacao_m": 450.0, "tpi_m": -0.5, "penalizacao_geada_c": -1.0, "relevo_classe": "Meia Encosta (SRTM Padrao)"}
 
 def coletar_reanalise_era5_ciclo(lat: float, lon: float, data_inicio: str, data_fim: str, penalizacao_geada: float = 0.0) -> pd.DataFrame:
-    url = "https" + "://archive-api." + "open-meteo.com"
+    url = "https://open-meteo.com/v1/archive"
     params = {
         "latitude": round(lat, 4),
         "longitude": round(lon, 4),
