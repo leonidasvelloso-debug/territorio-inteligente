@@ -304,6 +304,13 @@ try:
                 cod_mun_pericia = dados_rcp.get("codigo_ibge") if dados_rcp.get("codigo_ibge") and dados_rcp.get("codigo_ibge") != "0" else cod_ibge
 
                 lat_g, lon_g, nome_mun_g = obter_centroide_municipio(cod_mun_pericia)
+                from src.pericia.rcp_sicor import buscar_centro_gleba
+                gleba = buscar_centro_gleba(ref_input, RAIZ)
+                if gleba:
+                    lat_g, lon_g, n_glebas = gleba
+                    nome_mun_g += f" (centro de {n_glebas} gleba(s) do Sicor)"
+                else:
+                    nome_mun_g += " (ATENCAO: centro do municipio, gleba nao localizada)"
                 topo = calcular_microtopografia_tpi(lat_g, lon_g)
                 df_clima = coletar_reanalise_era5_ciclo(lat_g, lon_g, dt_plantio, dt_colheita, topo["penalizacao_geada_c"])
 

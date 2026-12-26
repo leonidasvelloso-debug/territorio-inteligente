@@ -39,6 +39,10 @@ def buscar_dados_rcp_por_ref(ref_bacen: str, raiz_projeto: Path, df_cache: pd.Da
     if not ref_limpa:
         return {}
     ref_norm = str(int(ref_limpa))
+    from .rcp_sicor import buscar_no_banco
+    achado = buscar_no_banco(int(ref_limpa), raiz_projeto)
+    if achado:
+        return achado
 
     df = df_cache if df_cache is not None else carregar_tabela_rcp_cloud(raiz_projeto / "dados" / "processados" / "rcp_pericia_cloud.csv.gz")
     if not df.empty:
@@ -181,48 +185,48 @@ def emitir_laudo_pericial(
     if "seca" in ev_lower or "estiagem" in ev_lower:
         dias_secos = int((df_ev["precipitation_sum"] < 1.0).sum())
         if umidade_min_ev < 0.18 or balanco_ciclo < -100 or dias_secos >= max(10, int(len(df_ev) * 0.65)):
-            status_laudo = "CONFIRMADO ? CONSISTENTE COM O EVENTO DE SECA / ESTIAGEM INFORMADO NO RCP"
+            status_laudo = "CONFIRMADO - CONSISTENTE COM O EVENTO DE SECA / ESTIAGEM INFORMADO NO RCP"
             confirmado = True
         elif umidade_min_ev < 0.22 or balanco_ciclo < -30:
-            status_laudo = "PARCIALMENTE CONSISTENTE ? INDICIOS MODERADOS DE DEFICIT HIDRICO"
+            status_laudo = "PARCIALMENTE CONSISTENTE - INDICIOS MODERADOS DE DEFICIT HIDRICO"
         else:
-            status_laudo = "NAO CONFIRMADO ? REGIME HIDRICO E UMIDADE DO SOLO NORMAIS NA JANELA INFORMADA"
+            status_laudo = "NAO CONFIRMADO - REGIME HIDRICO E UMIDADE DO SOLO NORMAIS NA JANELA INFORMADA"
         evidencias.append(f"Umidade volumetrica minima do solo (0-7cm) na janela do evento: **{umidade_min_ev:.3f} m3/m3** (limiar critico < 0.180 m3/m3).")
         evidencias.append(f"Balanco hidrico acumulado no ciclo (Precipitacao - ET0): **{balanco_ciclo:+.1f} mm** (Chuva: {chuva_ciclo:.1f} mm | ET0: {et0_ciclo:.1f} mm).")
         evidencias.append(f"Dias sem chuva significativa (< 1 mm) na janela do evento: **{dias_secos} de {len(df_ev)} dias**.")
 
     elif "geada" in ev_lower or "temperatura" in ev_lower:
         if tmin_aj_min <= 2.0 or dias_geada >= 1:
-            status_laudo = "CONFIRMADO ? CONSISTENTE COM O EVENTO DE GEADA INFORMADO NO RCP"
+            status_laudo = "CONFIRMADO - CONSISTENTE COM O EVENTO DE GEADA INFORMADO NO RCP"
             confirmado = True
         elif tmin_aj_min <= 4.0:
-            status_laudo = "PARCIALMENTE CONSISTENTE ? RESFRIAMENTO NOTURNO PROXIMO AO LIMIAR DE GEADA"
+            status_laudo = "PARCIALMENTE CONSISTENTE - RESFRIAMENTO NOTURNO PROXIMO AO LIMIAR DE GEADA"
         else:
-            status_laudo = "NAO CONFIRMADO ? TEMPERATURA MINIMA AJUSTADA POR TPI ACIMA DO LIMIAR DE GEADA"
+            status_laudo = "NAO CONFIRMADO - TEMPERATURA MINIMA AJUSTADA POR TPI ACIMA DO LIMIAR DE GEADA"
         evidencias.append(f"Temperatura minima ajustada por microtopografia (TPI = {topo['tpi_m']} m, penalizacao {topo['penalizacao_geada_c']} C): **{tmin_aj_min:.1f} C**.")
         evidencias.append(f"Numero de dias com temperatura minima ajustada <= 2.0 C na janela do evento: **{dias_geada} dia(s)**.")
 
     elif "granizo" in ev_lower or "vento" in ev_lower or "vendaval" in ev_lower:
         if vento_max_ev >= 50.0 or chuva_max_dia_ev >= 35.0:
-            status_laudo = "CONFIRMADO ? CONVECCAO SEVERA / RAJADAS COMPATIVEIS COM GRANIZO OU VENDAVAL"
+            status_laudo = "CONFIRMADO - CONVECCAO SEVERA / RAJADAS COMPATIVEIS COM GRANIZO OU VENDAVAL"
             confirmado = True
         elif vento_max_ev >= 35.0 or chuva_max_dia_ev >= 20.0:
-            status_laudo = "PARCIALMENTE CONSISTENTE ? INSTABILIDADE ATMOSFERICA MODERADA (VERIFICAR RADAR SENTINEL-1 RVI)"
+            status_laudo = "PARCIALMENTE CONSISTENTE - INSTABILIDADE ATMOSFERICA MODERADA (VERIFICAR RADAR SENTINEL-1 RVI)"
         else:
-            status_laudo = "NAO CONFIRMADO ? AUSENCIA DE CONVECCAO SEVERA OU RAJADAS EXTREMAS NA JANELA DO EVENTO"
+            status_laudo = "NAO CONFIRMADO - AUSENCIA DE CONVECCAO SEVERA OU RAJADAS EXTREMAS NA JANELA DO EVENTO"
         evidencias.append(f"Velocidade maxima do vento a 10m (ERA5-Land) na janela: **{vento_max_ev:.1f} km/h**.")
         evidencias.append(f"Precipitacao maxima diaria na janela convectiva: **{chuva_max_dia_ev:.1f} mm/dia**.")
 
     elif "chuva" in ev_lower or "inund" in ev_lower or "tromba" in ev_lower:
         if chuva_max_dia_ev >= 50.0 or chuva_total_ev >= 180.0 or umidade_max_ev >= 0.42:
-            status_laudo = "CONFIRMADO ? CONSISTENTE COM CHUVA EXCESSIVA / SATURACAO HIDRICA NO RCP"
+            status_laudo = "CONFIRMADO - CONSISTENTE COM CHUVA EXCESSIVA / SATURACAO HIDRICA NO RCP"
             confirmado = True
         else:
-            status_laudo = "NAO CONFIRMADO ? PRECIPITACAO E SATURACAO DO SOLO DENTRO DA NORMALIDADE"
+            status_laudo = "NAO CONFIRMADO - PRECIPITACAO E SATURACAO DO SOLO DENTRO DA NORMALIDADE"
         evidencias.append(f"Precipitacao acumulada na janela do sinistro: **{chuva_total_ev:.1f} mm** (pico diario de **{chuva_max_dia_ev:.1f} mm**).")
         evidencias.append(f"Saturacao maxima da camada superficial do solo (0-7cm): **{umidade_max_ev:.3f} m3/m3**.")
     else:
-        status_laudo = "ANALISE BIOFISICA CONCLUIDA ? VERIFICAR INDICES ESPECTRAIS SENTINEL-1/2 NO GEE"
+        status_laudo = "ANALISE BIOFISICA CONCLUIDA - VERIFICAR INDICES ESPECTRAIS SENTINEL-1/2 NO GEE"
         evidencias.append(f"Balanco hidrico do ciclo: **{balanco_ciclo:+.1f} mm** | Umidade media do solo: **{umidade_media_ciclo:.3f} m3/m3**.")
 
     bloco_ev = chr(10).join(f"- {e}" for e in evidencias)
