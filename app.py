@@ -140,6 +140,8 @@ try:
         ax_f.text(0.96, 0.5, "Leonidas Pompeu", color="#D4E6DF", fontsize=10.5, ha="right", va="center")
 
         buf = io.BytesIO()
+        from src.prancha_pam import faixa_pam
+        faixa_pam(fig, globals().get("df_pam"))
         plt.savefig(buf, format="png", dpi=180)
         plt.close(fig)
         buf.seek(0)
