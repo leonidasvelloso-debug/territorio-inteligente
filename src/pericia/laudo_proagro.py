@@ -46,7 +46,7 @@ def buscar_dados_rcp_por_ref(ref_bacen: str, raiz_projeto: Path, df_cache: pd.Da
         if not sub.empty:
             reg = sub.iloc[0].to_dict()
             cd = str(reg.get("cd_evento", "")).strip()
-            reg["evento_nome"] = EVENTOS_PROAGRO.get(cd, f"Evento Codigo {cd}" if cd else "Seca / Estiagem")
+            reg["evento_nome"] = EVENTOS_PROAGRO.get(cd, f"Evento Codigo {cd}" if cd else "")
             reg["encontrado"] = True
             return reg
 

@@ -282,11 +282,11 @@ try:
             st.success(f"Registro RCP localizado automaticamente para Referencia BACEN {dados_rcp.get('ref_bacen')}!")
             st.dataframe(pd.DataFrame([dados_rcp]))
 
-        ev_padrao = dados_rcp.get("evento_nome", "Seca / Estiagem")
-        pl_padrao = dados_rcp.get("dt_plantio") or "2024-09-18"
-        co_padrao = dados_rcp.get("dt_colheita") or "2025-01-26"
-        ei_padrao = dados_rcp.get("dt_ev_ini") or pl_padrao
-        ef_padrao = dados_rcp.get("dt_ev_fim") or co_padrao
+        ev_padrao = dados_rcp.get("evento_nome", "")
+        pl_padrao = dados_rcp.get("dt_plantio") or ""
+        co_padrao = dados_rcp.get("dt_colheita") or ""
+        ei_padrao = dados_rcp.get("dt_ev_ini") or ""
+        ef_padrao = dados_rcp.get("dt_ev_fim") or ""
 
         with st.expander("Datas e Evento extraidos do RCP (ajuste apenas se necessario)", expanded=True):
             d_col0, d_col1, d_col2, d_col3, d_col4 = st.columns([2, 1.5, 1.5, 1.5, 1.5])
@@ -295,6 +295,9 @@ try:
             dt_colheita = d_col2.text_input("Colheita (RCP)", value=co_padrao)
             dt_ev_ini = d_col3.text_input("Inicio Evento (RCP)", value=ei_padrao)
             dt_ev_fim = d_col4.text_input("Fim Evento (RCP)", value=ef_padrao)
+            if btn_laudo and not all([evento_sel, dt_plantio, dt_colheita, dt_ev_ini, dt_ev_fim]):
+                st.error("Dados do RCP ausentes. Preencha com o documento original.")
+                st.stop()
 
         if btn_laudo and ref_input.strip():
             with st.spinner("Cruzando datas do RCP com microtopografia SRTM/TPI e reanalise ERA5-Land..."):
