@@ -92,7 +92,7 @@ def calcular_microtopografia_tpi(lat: float, lon: float) -> dict:
         (lat + desloc, lon - desloc), (lat - desloc, lon + desloc),
     ]
     loc_str = "|".join(f"{la:.5f},{lo:.5f}" for la, lo in pontos)
-    url_elev = "/".join(["https://open-elevation.com", "api", "v1", "lookup"])
+    url_elev = "https://" + "open-elevation.com" + "/api/v1/" + "lookup"
     dados = _get_json_seguro(url_elev, params={"locations": loc_str}, tentativas=2, timeout=15)
     elevs = [r["elevation"] for r in dados.get("results", [])] if isinstance(dados, dict) else []
     if len(elevs) >= 2:
@@ -109,18 +109,18 @@ def calcular_microtopografia_tpi(lat: float, lon: float) -> dict:
     return {"elevacao_m": 450.0, "tpi_m": -0.5, "penalizacao_geada_c": -1.0, "relevo_classe": "Meia Encosta (SRTM Padrao)"}
 
 def coletar_reanalise_era5_ciclo(lat: float, lon: float, data_inicio: str, data_fim: str, penalizacao_geada: float = 0.0) -> pd.DataFrame:
-    url = "/".join(["https://open-meteo.com", "v1", "archive"])
+    url = "https://" + "open-meteo.com" + "/v1/" + "archive"
     params = {
         "latitude": round(lat, 4),
         "longitude": round(lon, 4),
         "start_date": data_inicio,
         "end_date": data_fim,
-        "daily": [
+        "daily": ",".join([
             "temperature_2m_max", "temperature_2m_min", "temperature_2m_mean",
             "precipitation_sum", "et0_fao_evapotranspiration",
             "wind_speed_10m_max", "shortwave_radiation_sum"
-        ],
-        "hourly": ["soil_moisture_0_to_7cm", "relative_humidity_2m"],
+        ]),
+        "hourly": ",".join(["soil_moisture_0_to_7cm", "relative_humidity_2m"]),
         "timezone": "America/Sao_Paulo",
     }
     dados = _get_json_seguro(url, params=params, tentativas=3, timeout=30)
